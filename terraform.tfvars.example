@@ -1,0 +1,5 @@
+project_id   = "your-gcp-project-id"
+region       = "asia-south1"
+env          = "demo"
+github_owner = ""   # optional — set to enable auto-trigger on push
+github_repo  = ""   # optional — set to enable auto-trigger on push

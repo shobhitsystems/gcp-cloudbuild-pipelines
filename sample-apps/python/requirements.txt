@@ -1,0 +1,2 @@
+# requirements.txt — no external deps for this demo
+# Add your real dependencies here e.g. flask, fastapi, sqlalchemy

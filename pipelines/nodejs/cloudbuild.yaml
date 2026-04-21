@@ -1,0 +1,101 @@
+steps:
+  # Step 1 — Install dependencies
+  - name: node:20-alpine
+    id: install
+    dir: sample-apps/nodejs
+    entrypoint: npm
+    args: [ci]
+
+  # Step 2 — Run tests
+  - name: node:20-alpine
+    id: test
+    dir: sample-apps/nodejs
+    entrypoint: npm
+    args: [test]
+
+  # Step 3 — Lint
+  - name: node:20-alpine
+    id: lint
+    dir: sample-apps/nodejs
+    entrypoint: npm
+    args: [run, lint]
+
+  # Step 4 — Build Docker image
+  - name: gcr.io/cloud-builders/docker
+    id: build
+    args:
+      - build
+      - -t
+      - ${_REGISTRY}/${_PROJECT_ID}/${_ENV}-pipeline-images/${_IMAGE_NAME}:${SHORT_SHA}
+      - -t
+      - ${_REGISTRY}/${_PROJECT_ID}/${_ENV}-pipeline-images/${_IMAGE_NAME}:latest
+      - --cache-from
+      - ${_REGISTRY}/${_PROJECT_ID}/${_ENV}-pipeline-images/${_IMAGE_NAME}:latest
+      - --label
+      - git-commit=${COMMIT_SHA}
+      - --label
+      - build-id=${BUILD_ID}
+      - sample-apps/nodejs/
+
+  # Step 5 — Security scan with Trivy
+  - name: aquasec/trivy:latest
+    id: scan
+    args:
+      - image
+      - --exit-code=1
+      - --severity=CRITICAL
+      - --no-progress
+      - ${_REGISTRY}/${_PROJECT_ID}/${_ENV}-pipeline-images/${_IMAGE_NAME}:${SHORT_SHA}
+
+  # Step 6 — Push to Artifact Registry
+  - name: gcr.io/cloud-builders/docker
+    id: push
+    args:
+      - push
+      - --all-tags
+      - ${_REGISTRY}/${_PROJECT_ID}/${_ENV}-pipeline-images/${_IMAGE_NAME}
+
+  # Step 7 — Deploy to Cloud Run
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: deploy
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE_NAME}
+      - --image=${_REGISTRY}/${_PROJECT_ID}/${_ENV}-pipeline-images/${_IMAGE_NAME}:${SHORT_SHA}
+      - --region=${_REGION}
+      - --platform=managed
+      - --quiet
+
+  # Step 8 — Smoke test with auto-rollback
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: smoke-test
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        URL=$(gcloud run services describe ${_SERVICE_NAME} --region=${_REGION} --format='value(status.url)')
+        for i in 1 2 3 4 5; do
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${URL}/health")
+          [ "$STATUS" = "200" ] && echo "✓ Smoke test passed" && exit 0
+          echo "Attempt $i failed (HTTP $STATUS), retrying..."
+          sleep 5
+        done
+        echo "✗ Smoke test failed — rolling back"
+        gcloud run services update-traffic ${_SERVICE_NAME} --region=${_REGION} --to-revisions=PREVIOUS=100
+        exit 1
+
+substitutions:
+  _REGION: asia-south1
+  _PROJECT_ID: your-project-id
+  _ENV: demo
+  _SERVICE_NAME: demo-nodejs-app
+  _REGISTRY: asia-south1-docker.pkg.dev
+  _IMAGE_NAME: nodejs-app
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+timeout: 1200s

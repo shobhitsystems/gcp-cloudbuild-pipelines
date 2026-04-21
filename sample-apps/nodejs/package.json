@@ -1,0 +1,10 @@
+{
+  "name": "cloudbuild-nodejs-demo",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js",
+    "lint": "echo 'Lint passed (add eslint for real projects)'"
+  },
+  "engines": { "node": ">=18" }
+}
